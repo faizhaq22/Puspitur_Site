@@ -1,11 +1,46 @@
-<div align="center">
+# Turkiya Scholar Hub (PUSPITUR)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Dashboard pemetaan mahasiswa pascasarjana (S2 & S3) Indonesia di Turki dengan sinkronisasi Google Form & Google Sheets secara real-time.
 
-  <h1>Built with AI Studio</h2>
+## Local Development
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```bash
+npm install
+npm run dev
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+The app and Express API run together on `http://localhost:3000`.
 
-</div>
+## Push to GitHub
+
+If exporting or downloading this project to your computer, initialize Git and push to a new GitHub repository:
+
+```bash
+git init
+git add .
+git commit -m "Initial commit: Turkiya Scholar Hub ready for Vercel"
+git branch -M main
+git remote add origin https://github.com/<YOUR_USERNAME>/<YOUR_REPO>.git
+git push -u origin main
+```
+
+## Deploy to Vercel
+
+This project includes `vercel.json` and `api/index.ts` so both the React/Vite frontend (`dist/`) and the Express `/api/*` backend run automatically on Vercel.
+
+1. Go to [Vercel](https://vercel.com) → **Add New Project** → import your GitHub repository.
+2. Keep the default settings (Vercel reads `vercel.json` automatically):
+   - **Build Command**: `npm run build`
+   - **Output Directory**: `dist`
+3. *(Optional)* Under **Settings → Environment Variables**, add:
+   - `GOOGLE_SHEET_CSV_URL`: Published Google Sheet CSV URL (`.../pub?output=csv`) for automatic live syncing across serverless cold starts.
+4. Click **Deploy**.
+5. To attach a custom domain, go to **Project Settings → Domains** in Vercel and add your domain (`puspitur.org` or similar) + DNS records.
+
+### Important: Enable Google Sign-In on Your Vercel / Custom Domain
+
+If you use the **Sign in with Google** Workspace Sheet Picker inside the Sync modal on Vercel or a custom domain:
+
+1. Open [Firebase Console](https://console.firebase.google.com/) → project `silent-lattice-vxjsq`.
+2. Go to **Authentication → Settings → Authorized domains**.
+3. Add your Vercel domain (e.g. `<your-project>.vercel.app`) and your custom domain so Google OAuth popup sign-in is allowed.

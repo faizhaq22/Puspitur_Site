@@ -1,0 +1,6 @@
+{
+  "name": "Turkiya Scholar Hub",
+  "description": "Platform informasi dan visualisasi data pemetaan mahasiswa pascasarjana (S2 dan S3) Indonesia di berbagai perguruan tinggi di Turki.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
