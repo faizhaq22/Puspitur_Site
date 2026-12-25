@@ -318,20 +318,39 @@ export const GoogleFormSyncModal: React.FC<GoogleFormSyncModalProps> = ({
   };
 
   const handleDisconnectWorkspaceSheet = async () => {
+    if (!accessToken) {
+      setStatusMessage({ type: 'error', text: t.wsTokenExpired });
+      return;
+    }
     setIsLoading(true);
     setStatusMessage(null);
     try {
-      const resp = await fetch('/api/workspace/sheets/disconnect', { method: 'POST' });
+      const resp = await fetch('/api/workspace/sheets/disconnect', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
       const data = await resp.json();
-      if (resp.ok && data?.ok) {
-        setSelectedSpreadsheetId('');
-        setSelectedSpreadsheetName('');
-        setSelectedSheetTitle('');
-        setTabs([]);
-        onSyncStudents([], { workspaceSheet: null });
+      if (resp.status === 401 || data?.authError) {
+        onAuthExpired();
+        setStatusMessage({ type: 'error', text: t.wsTokenExpired });
+        return;
       }
-    } catch {
-      // ignore
+      if (!resp.ok || !data?.ok) {
+        throw new Error(data?.error || `HTTP ${resp.status}`);
+      }
+      setSelectedSpreadsheetId('');
+      setSelectedSpreadsheetName('');
+      setSelectedSheetTitle('');
+      setTabs([]);
+      onSyncStudents([], {
+        workspaceSheet: null,
+        isSheetConnected: Boolean(data.isSheetConnected),
+      });
+    } catch (err: unknown) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : t.syncErrorMsg,
+      });
     } finally {
       setIsLoading(false);
     }
@@ -379,13 +398,24 @@ export const GoogleFormSyncModal: React.FC<GoogleFormSyncModalProps> = ({
         }
       }
 
+      if (!accessToken) {
+        throw new Error(t.wsTokenExpired);
+      }
+
       const response = await fetch('/api/sync', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({ sheetUrl: trimmed }),
       });
 
       const data = await response.json();
+      if (response.status === 401 || data?.authError) {
+        onAuthExpired();
+        throw new Error(t.wsTokenExpired);
+      }
       if (!response.ok || !data.ok) {
         if (data?.error === 'GOOGLE_FORM_URL_NOT_SHEET') {
           throw new Error(t.syncFormRedirectNote);
@@ -395,6 +425,7 @@ export const GoogleFormSyncModal: React.FC<GoogleFormSyncModalProps> = ({
 
       onSyncStudents(data.students, {
         sheetUrl: data.sheetUrl,
+        isSheetConnected: Boolean(data.isSheetConnected ?? data.sheetUrl),
         lastSyncedAt: data.lastSyncedAt,
         lastSyncStatus: data.lastSyncStatus,
         lastSyncMessage: data.lastSyncMessage,
@@ -420,6 +451,12 @@ export const GoogleFormSyncModal: React.FC<GoogleFormSyncModalProps> = ({
     const file = input.files?.[0];
     if (!file) return;
 
+    if (!accessToken) {
+      input.value = '';
+      setStatusMessage({ type: 'error', text: t.wsTokenExpired });
+      return;
+    }
+
     setIsLoading(true);
     setStatusMessage(null);
 
@@ -429,17 +466,25 @@ export const GoogleFormSyncModal: React.FC<GoogleFormSyncModalProps> = ({
         const csvText = event.target?.result as string;
         const response = await fetch('/api/sync/csv', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
           body: JSON.stringify({ csvText }),
         });
 
         const data = await response.json();
+        if (response.status === 401 || data?.authError) {
+          onAuthExpired();
+          throw new Error(t.wsTokenExpired);
+        }
         if (!response.ok || !data.ok) {
           throw new Error(data?.error || t.syncInvalidCsvError);
         }
 
         onSyncStudents(data.students, {
           sheetUrl: data.sheetUrl,
+          isSheetConnected: Boolean(data.isSheetConnected ?? data.sheetUrl),
           workspaceSheet: data.workspaceSheet,
           lastSyncedAt: data.lastSyncedAt,
           lastSyncStatus: data.lastSyncStatus,
@@ -578,7 +623,7 @@ export const GoogleFormSyncModal: React.FC<GoogleFormSyncModalProps> = ({
           {activeTab === 'live' && (
             <div className="space-y-4">
               {/* Connected Sheet Status Banner */}
-              {(syncMeta.workspaceSheet || syncMeta.sheetUrl) && (
+              {(syncMeta.workspaceSheet || syncMeta.sheetUrl || syncMeta.isSheetConnected) && (
                 <div
                   className={`p-3.5 rounded-xl border space-y-2 ${
                     syncMeta.workspaceSheet

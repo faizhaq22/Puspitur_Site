@@ -32,6 +32,7 @@ export interface WorkspaceSheetConfig {
 
 export interface SyncMeta {
   sheetUrl: string;
+  isSheetConnected?: boolean;
   workspaceSheet?: WorkspaceSheetConfig | null;
   lastSyncedAt: string | null;
   lastSyncStatus: 'idle' | 'ok' | 'error';
@@ -127,7 +128,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   const isExploreTabActive = activeTab === 'geo' || activeTab === 'research';
-  const isSheetConnected = Boolean(syncMeta.sheetUrl || syncMeta.workspaceSheet);
+  const isSheetConnected = Boolean(
+    syncMeta.isSheetConnected || syncMeta.sheetUrl || syncMeta.workspaceSheet
+  );
 
   // Global keyboard shortcut to focus search: '/' or 'Ctrl+K' / 'Cmd+K'
   useEffect(() => {
@@ -237,9 +240,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 w-full">
         {/* Top Main Row */}
-        <div className="flex items-center justify-between gap-2 sm:gap-3 h-14 sm:h-16 min-w-0">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 lg:gap-3.5 h-14 sm:h-16 min-w-0">
           {/* Zone 1: Brand Logo & Title */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink sm:shrink-0">
             <button
               type="button"
               onClick={() => handleNavigate('dashboard')}
@@ -414,7 +417,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Zone 3: Persistent Search Bar (Tablet md+ and Desktop) */}
           <div
             ref={searchContainerRef}
-            className="relative hidden md:block flex-1 min-w-0 max-w-[220px] lg:max-w-[240px] xl:max-w-xs"
+            className="relative hidden md:block flex-1 min-w-[180px] lg:min-w-[200px] max-w-sm lg:max-w-[260px] xl:max-w-[280px] 2xl:max-w-xs"
           >
             <div className="relative flex items-center">
               <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
@@ -536,7 +539,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Live Clock & Weather Widget (Desktop XL+ inline) */}
           <div className="hidden xl:flex items-center shrink-0">
-            <LiveWeatherClockWidget data={weatherData} t={t} />
+            <LiveWeatherClockWidget data={weatherData} t={t} compact align="right" />
           </div>
 
           {/* Zone 4: Right Controls */}
@@ -623,7 +626,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Tablet & Mobile Sub-Strip: Weather/Clock + Live Sync Quick Status (visible < xl) */}
         <div className="xl:hidden flex flex-wrap items-center justify-between gap-2 py-1.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
           <div className="min-w-0 max-w-full">
-            <LiveWeatherClockWidget data={weatherData} t={t} />
+            <LiveWeatherClockWidget data={weatherData} t={t} align="left" />
           </div>
 
           <button

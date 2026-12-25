@@ -60,6 +60,7 @@ export default function App() {
   });
   const [syncMeta, setSyncMeta] = useState<SyncMeta>({
     sheetUrl: '',
+    isSheetConnected: false,
     workspaceSheet: null,
     lastSyncedAt: null,
     lastSyncStatus: 'idle',
@@ -103,6 +104,10 @@ export default function App() {
     setAccessToken(null);
   }, []);
 
+  const accessTokenRef = useRef<string | null>(accessToken);
+  const workspaceSheetRef = useRef(syncMeta.workspaceSheet);
+  const lastAutoSyncedKeyRef = useRef<string | null>(null);
+
   const fetchSharedStudents = useCallback(async (forceRefresh = false, showSkeleton = false) => {
     const startedAt = Date.now();
     if (showSkeleton) {
@@ -110,7 +115,11 @@ export default function App() {
     }
     try {
       const url = forceRefresh ? '/api/students?refresh=1' : '/api/students';
-      const res = await fetch(url, { cache: 'no-store' });
+      const token = accessTokenRef.current;
+      const res = await fetch(url, {
+        cache: 'no-store',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       if (!res.ok) return;
       const data = await res.json();
       if (data?.ok && Array.isArray(data.students)) {
@@ -118,6 +127,9 @@ export default function App() {
         saveStoredStudents(data.students);
         setSyncMeta({
           sheetUrl: data.sheetUrl || '',
+          isSheetConnected: Boolean(
+            data.isSheetConnected || data.sheetUrl || data.workspaceSheet
+          ),
           workspaceSheet: data.workspaceSheet || null,
           lastSyncedAt: data.lastSyncedAt || null,
           lastSyncStatus: data.lastSyncStatus || 'idle',
@@ -125,7 +137,7 @@ export default function App() {
         });
       }
     } catch {
-      // Keep local fallback when offline
+      // Keep current in-memory state when offline
     } finally {
       if (showSkeleton) {
         const elapsed = Date.now() - startedAt;
@@ -187,22 +199,17 @@ export default function App() {
     }
   }, [accessToken, syncMeta.workspaceSheet, handleAuthExpired]);
 
-  const handleManualRefreshData = useCallback(() => {
-    if (accessToken && syncMeta.workspaceSheet?.spreadsheetId) {
-      void syncConnectedWorkspaceSheet(true);
-    } else {
-      void fetchSharedStudents(true, true);
-    }
-  }, [accessToken, syncMeta.workspaceSheet?.spreadsheetId, syncConnectedWorkspaceSheet, fetchSharedStudents]);
-
-  const accessTokenRef = useRef<string | null>(accessToken);
-  const workspaceSheetRef = useRef(syncMeta.workspaceSheet);
-  const lastAutoSyncedKeyRef = useRef<string | null>(null);
-
   useEffect(() => {
     accessTokenRef.current = accessToken;
     workspaceSheetRef.current = syncMeta.workspaceSheet;
   }, [accessToken, syncMeta.workspaceSheet]);
+
+  // Refresh admin sync metadata once when signing in with Google
+  useEffect(() => {
+    if (accessToken) {
+      void fetchSharedStudents(false, false);
+    }
+  }, [accessToken, fetchSharedStudents]);
 
   // Initial load with skeletons once on mount
   useEffect(() => {
@@ -707,7 +714,6 @@ export default function App() {
                 onSelectStudent={(s) => setSelectedStudent(s)}
                 onResetFilters={handleResetFilters}
                 isLoading={isLoadingData}
-                onRefreshData={handleManualRefreshData}
                 t={t}
               />
             </Suspense>

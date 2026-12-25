@@ -5,7 +5,6 @@ import { INITIAL_FILTERS } from '../data/studentsData';
 import {
   Search,
   Filter,
-  Download,
   Grid,
   List,
   ChevronLeft,
@@ -18,7 +17,6 @@ import {
   History,
   Trash2,
   Users,
-  RefreshCw,
 } from 'lucide-react';
 import { Translations, translateCluster, translateGender } from '../i18n/translations';
 import { ResearchTooltip } from './ResearchTooltip';
@@ -33,7 +31,6 @@ interface DirectoryViewProps {
   onSelectStudent: (student: Student) => void;
   onResetFilters: () => void;
   isLoading?: boolean;
-  onRefreshData?: () => void;
   t: Translations;
 }
 
@@ -152,7 +149,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   onSelectStudent,
   onResetFilters,
   isLoading = false,
-  onRefreshData,
   t,
 }) => {
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -320,69 +316,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
     }
   };
 
-  // CSV Export
-  const handleExportCSV = () => {
-    if (students.length === 0) return;
-    const headers = [
-      'ID',
-      t.colName,
-      t.addEmail,
-      t.addGender,
-      t.colDegree,
-      t.colYear,
-      t.colMajor,
-      t.addFaculty,
-      t.colUniv,
-      t.colCity,
-      t.addCluster,
-      t.addCityID,
-      t.colProvince,
-      t.modalResearchFocus,
-      t.filterCollab,
-      'Google Scholar',
-      'LinkedIn',
-      'ORCID/Website',
-    ];
-
-    const escapeCsv = (str: string | number | boolean | null | undefined) => {
-      if (str === null || str === undefined) return '""';
-      const s = String(str).replace(/"/g, '""');
-      return `"${s}"`;
-    };
-
-    const rows = students.map((s) => [
-      escapeCsv(s.id),
-      escapeCsv(s.name),
-      escapeCsv(s.email),
-      escapeCsv(translateGender(s.gender, t)),
-      escapeCsv(s.degree),
-      escapeCsv(s.intakeYear),
-      escapeCsv(s.major),
-      escapeCsv(s.faculty),
-      escapeCsv(s.university),
-      escapeCsv(s.cityTurkey),
-      escapeCsv(translateCluster(s.disciplineCluster, t)),
-      escapeCsv(s.cityOrigin),
-      escapeCsv(s.provinceOrigin),
-      escapeCsv(s.researchFocus),
-      escapeCsv(s.readyToCollaborate ? t.yesLabel : t.noLabel),
-      escapeCsv(s.googleScholar || ''),
-      escapeCsv(s.linkedin || ''),
-      escapeCsv(s.academicWeb || ''),
-    ]);
-
-    const csvBody = '\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', objectUrl);
-    link.setAttribute('download', `Mahasiswa_Indonesia_Turki_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  };
-
   const hasActiveFilters =
     filters.searchQuery !== '' ||
     filters.degree !== 'ALL' ||
@@ -471,31 +404,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 <List className="w-4 h-4" />
               </button>
             </div>
-
-            {/* Refresh Data Button */}
-            {onRefreshData && (
-              <button
-                type="button"
-                onClick={onRefreshData}
-                disabled={isLoading}
-                title={t.refreshDataBtn}
-                aria-label={t.refreshDataBtn}
-                className="flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-wait"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-                <span className="hidden sm:inline">{t.refreshDataBtn}</span>
-              </button>
-            )}
-
-            {/* CSV Export Button */}
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{t.btnExportCsv} ({students.length})</span>
-            </button>
           </div>
         </div>
 

@@ -32,10 +32,13 @@ This project includes `vercel.json` and `api/index.ts` so both the React/Vite fr
 2. Keep the default settings (Vercel reads `vercel.json` automatically):
    - **Build Command**: `npm run build`
    - **Output Directory**: `dist`
-3. *(Optional)* Under **Settings → Environment Variables**, add:
-   - `GOOGLE_SHEET_CSV_URL`: Published Google Sheet CSV URL (`.../pub?output=csv`) for automatic live syncing across serverless cold starts.
+3. Under **Settings → Environment Variables**, add:
+   - `GOOGLE_SHEET_CSV_URL`: Published Google Sheet CSV URL (`.../pub?output=csv`) for server-side syncing (never prefixed with `VITE_`).
+   - `ADMIN_EMAILS`: Comma-separated list of verified Google emails allowed to access Sheet links and run sync/upload/disconnect actions (for example, `you@gmail.com`).
 4. Click **Deploy**.
 5. To attach a custom domain, go to **Project Settings → Domains** in Vercel and add your domain (`puspitur.org` or similar) + DNS records.
+
+> **Security Tip:** Keep your GitHub repository **Private** if `src/data/students.json` or `data/scholars-db.json` contain real scholar contact data or fallback Sheet URLs. The app never bundles `students.json` into the public browser JS, removes phone numbers from `/api/students`, hides Sheet links from unauthenticated visitors, and requires Google Sign-In for admin sync/upload/disconnect routes.
 
 ### Important: Enable Google Sign-In on Your Vercel / Custom Domain
 

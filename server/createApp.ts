@@ -1,5 +1,6 @@
 import express from 'express';
 import type { Express, Request, Response } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -218,6 +219,16 @@ export async function fetchSheetCsvAndSync(targetUrl?: string): Promise<{
       };
     }
 
+    if (!isAllowedGoogleSheetUrl(urlToUse)) {
+      return {
+        ok: false,
+        addedCount: 0,
+        updatedCount: 0,
+        processedCount: 0,
+        error: 'Only HTTPS Google Sheets URLs (docs.google.com) are allowed.',
+      };
+    }
+
     const candidates = buildGoogleSheetExportCandidates(urlToUse);
     let lastErr = 'Unable to fetch CSV from Google Sheet.';
 
@@ -409,6 +420,110 @@ function extractBearerToken(req: Request): string | null {
   return token || null;
 }
 
+const ALLOWED_SHEET_HOSTS = new Set(['docs.google.com', 'spreadsheets.google.com']);
+
+function isAllowedGoogleSheetUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' && ALLOWED_SHEET_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function getConfiguredAdminEmails(): Set<string> | null {
+  const raw = (process.env.ADMIN_EMAILS || '').trim();
+  if (!raw) return null;
+  const list = raw
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return list.length > 0 ? new Set(list) : null;
+}
+
+function sanitizeStudentForPublic(student: Student): Student {
+  return {
+    ...student,
+    phone: '',
+  };
+}
+
+function sanitizeStudentsForResponse(students: Student[]): Student[] {
+  return students.map(sanitizeStudentForPublic);
+}
+
+function sanitizePublicSyncMessage(message: string): string {
+  if (!message) return '';
+  return message.replace(/https?:\/\/\S+/gi, '[redacted-url]');
+}
+
+interface CachedTokenIdentity {
+  email: string;
+  verified: boolean;
+  expiresAt: number;
+}
+
+const TOKEN_CACHE_TTL_MS = 60_000;
+const verifiedTokenCache = new Map<string, CachedTokenIdentity>();
+
+async function verifyGoogleAdminToken(
+  req: Request
+): Promise<{ ok: true; token: string; email: string } | { ok: false; status: number; error: string }> {
+  const token = extractBearerToken(req);
+  if (!token) {
+    return { ok: false, status: 401, error: 'Missing Google OAuth Bearer token.' };
+  }
+
+  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
+  const now = Date.now();
+  let identity = verifiedTokenCache.get(cacheKey);
+
+  if (!identity || identity.expiresAt <= now) {
+    try {
+      const resp = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`
+      );
+      if (!resp.ok) {
+        verifiedTokenCache.delete(cacheKey);
+        return { ok: false, status: 401, error: 'Invalid or expired Google OAuth token.' };
+      }
+      const info = (await resp.json().catch(() => ({}))) as {
+        email?: string;
+        email_verified?: string | boolean;
+        expires_in?: string | number;
+      };
+      const email = (info.email || '').trim().toLowerCase();
+      const verified = info.email_verified === true || info.email_verified === 'true';
+      if (!email || !verified) {
+        return { ok: false, status: 401, error: 'A verified Google account is required.' };
+      }
+      const ttlSeconds = Math.max(10, Math.min(60, Number(info.expires_in) || 60));
+      identity = {
+        email,
+        verified,
+        expiresAt: now + Math.min(TOKEN_CACHE_TTL_MS, ttlSeconds * 1000),
+      };
+      if (verifiedTokenCache.size > 200) {
+        verifiedTokenCache.clear();
+      }
+      verifiedTokenCache.set(cacheKey, identity);
+    } catch {
+      return { ok: false, status: 401, error: 'Unable to verify Google OAuth token.' };
+    }
+  }
+
+  const allowlist = getConfiguredAdminEmails();
+  if (allowlist && !allowlist.has(identity.email)) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Your Google account is not authorized to perform admin actions.',
+    };
+  }
+
+  return { ok: true, token, email: identity.email };
+}
+
 interface SheetTabMeta {
   sheetId: number;
   title: string;
@@ -492,20 +607,33 @@ export function createApp(): Express {
       }
     }
 
+    const authHeader = extractBearerToken(req);
+    const adminAuth = authHeader ? await verifyGoogleAdminToken(req) : null;
+    const isAdmin = Boolean(adminAuth?.ok);
+
     res.json({
       ok: true,
-      students: store.students,
+      students: sanitizeStudentsForResponse(store.students),
       total: store.students.length,
-      sheetUrl: store.sheetUrl,
-      workspaceSheet: store.workspaceSheet,
+      isSheetConnected: Boolean(store.sheetUrl || store.workspaceSheet),
+      sheetUrl: isAdmin ? store.sheetUrl : '',
+      workspaceSheet: isAdmin ? store.workspaceSheet : null,
       lastSyncedAt: store.lastSyncedAt,
       lastSyncStatus: store.lastSyncStatus,
-      lastSyncMessage: store.lastSyncMessage,
+      lastSyncMessage: isAdmin
+        ? store.lastSyncMessage
+        : sanitizePublicSyncMessage(store.lastSyncMessage),
       lastSyncCount: store.lastSyncCount,
     });
   });
 
   app.post('/api/students', async (req: Request, res: Response) => {
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
+      return;
+    }
+
     const body = req.body as Partial<Student> & { skipForm?: boolean };
     if (!body?.name?.trim() || !body?.major?.trim() || !body?.university?.trim()) {
       res.status(400).json({ ok: false, error: 'Name, major, and university are required.' });
@@ -538,8 +666,8 @@ export function createApp(): Express {
 
     res.status(201).json({
       ok: true,
-      student: targetEntry,
-      students: store.students,
+      student: sanitizeStudentForPublic(targetEntry),
+      students: sanitizeStudentsForResponse(store.students),
       total: store.students.length,
       googleFormSynced: formResult.synced,
       googleFormMessage: formResult.message,
@@ -547,6 +675,12 @@ export function createApp(): Express {
   });
 
   app.post('/api/sync', async (req: Request, res: Response) => {
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
+      return;
+    }
+
     const { sheetUrl } = (req.body || {}) as { sheetUrl?: string };
     const result = await fetchSheetCsvAndSync(sheetUrl);
 
@@ -554,6 +688,7 @@ export function createApp(): Express {
       res.status(400).json({
         ok: false,
         error: result.error || 'Sync failed.',
+        isSheetConnected: Boolean(store.sheetUrl || store.workspaceSheet),
         sheetUrl: store.sheetUrl,
         lastSyncedAt: store.lastSyncedAt,
       });
@@ -562,11 +697,12 @@ export function createApp(): Express {
 
     res.json({
       ok: true,
-      students: store.students,
+      students: sanitizeStudentsForResponse(store.students),
       total: store.students.length,
       processedCount: result.processedCount,
       addedCount: result.addedCount,
       updatedCount: result.updatedCount,
+      isSheetConnected: Boolean(store.sheetUrl || store.workspaceSheet),
       sheetUrl: store.sheetUrl,
       lastSyncedAt: store.lastSyncedAt,
       lastSyncStatus: store.lastSyncStatus,
@@ -575,6 +711,12 @@ export function createApp(): Express {
   });
 
   app.post('/api/sync/csv', async (req: Request, res: Response) => {
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
+      return;
+    }
+
     const { csvText } = (req.body || {}) as { csvText?: string };
     if (!csvText || typeof csvText !== 'string') {
       res.status(400).json({ ok: false, error: 'CSV content is required.' });
@@ -597,11 +739,12 @@ export function createApp(): Express {
 
     res.json({
       ok: true,
-      students: store.students,
+      students: sanitizeStudentsForResponse(store.students),
       total: store.students.length,
       processedCount: parsedStudents.length,
       addedCount: merged.addedCount,
       updatedCount: merged.updatedCount,
+      isSheetConnected: Boolean(store.sheetUrl || store.workspaceSheet),
       sheetUrl: store.sheetUrl,
       workspaceSheet: store.workspaceSheet,
       lastSyncedAt: store.lastSyncedAt,
@@ -612,11 +755,12 @@ export function createApp(): Express {
 
   // List user spreadsheets from Google Drive
   app.get('/api/workspace/sheets', async (req: Request, res: Response) => {
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.status(401).json({ ok: false, authError: true, error: 'Missing Google OAuth Bearer token.' });
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
       return;
     }
+    const token = auth.token;
 
     try {
       const params = new URLSearchParams({
@@ -656,11 +800,12 @@ export function createApp(): Express {
 
   // Fetch spreadsheet tabs/metadata dynamically
   app.get('/api/workspace/sheets/:spreadsheetId/tabs', async (req: Request, res: Response) => {
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.status(401).json({ ok: false, authError: true, error: 'Missing Google OAuth Bearer token.' });
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
       return;
     }
+    const token = auth.token;
 
     const spreadsheetId = req.params.spreadsheetId;
     try {
@@ -684,11 +829,12 @@ export function createApp(): Express {
 
   // Connect or sync a Google Sheet via Google Sheets API
   app.post('/api/workspace/sheets/sync', async (req: Request, res: Response) => {
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.status(401).json({ ok: false, authError: true, error: 'Missing Google OAuth Bearer token.' });
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
       return;
     }
+    const token = auth.token;
 
     const body = (req.body || {}) as {
       spreadsheetId?: string;
@@ -768,11 +914,12 @@ export function createApp(): Express {
 
       res.json({
         ok: true,
-        students: store.students,
+        students: sanitizeStudentsForResponse(store.students),
         total: store.students.length,
         processedCount: parsedStudents.length,
         addedCount: merged.addedCount,
         updatedCount: merged.updatedCount,
+        isSheetConnected: Boolean(store.sheetUrl || store.workspaceSheet),
         workspaceSheet: store.workspaceSheet,
         sheetUrl: store.sheetUrl,
         lastSyncedAt: store.lastSyncedAt,
@@ -790,19 +937,26 @@ export function createApp(): Express {
   });
 
   // Disconnect Workspace Google Sheet
-  app.post('/api/workspace/sheets/disconnect', async (_req: Request, res: Response) => {
+  app.post('/api/workspace/sheets/disconnect', async (req: Request, res: Response) => {
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
+      return;
+    }
+
     store.workspaceSheet = null;
     await persistStore();
-    res.json({ ok: true, workspaceSheet: null });
+    res.json({ ok: true, workspaceSheet: null, isSheetConnected: Boolean(store.sheetUrl) });
   });
 
   // Append a confirmed scholar row directly to the exact last row of the connected Google Sheet
   app.post('/api/workspace/sheets/append', async (req: Request, res: Response) => {
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.status(401).json({ ok: false, authError: true, error: 'Missing Google OAuth Bearer token.' });
+    const auth = await verifyGoogleAdminToken(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, authError: auth.status === 401, error: auth.error });
       return;
     }
+    const token = auth.token;
 
     const body = (req.body || {}) as {
       student?: Partial<Student>;
@@ -955,8 +1109,9 @@ export function createApp(): Express {
         appended: true,
         appendedRowNumber: nextRowNumber,
         updatedRange: updatePayload?.updatedRange || targetRange,
-        students: store.students,
+        students: sanitizeStudentsForResponse(store.students),
         total: store.students.length,
+        isSheetConnected: Boolean(store.sheetUrl || store.workspaceSheet),
         workspaceSheet: store.workspaceSheet,
         spreadsheetName: store.workspaceSheet.spreadsheetName,
         sheetTitle,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Clock,
@@ -18,32 +18,44 @@ import { Translations } from '../i18n/translations';
 interface LiveWeatherClockWidgetProps {
   data: LiveDateTimeWeather;
   t: Translations;
+  compact?: boolean;
+  align?: 'left' | 'right';
 }
 
 function getWeatherIcon(code: number, isDay: boolean) {
   if (code === 0) {
-    return <Sun className="w-4 h-4 text-amber-500 animate-[spin_12s_linear_infinite]" />;
+    return <Sun className="w-3.5 h-3.5 text-amber-500 animate-[spin_12s_linear_infinite] shrink-0" />;
   }
   if (code === 1 || code === 2) {
-    return <CloudSun className="w-4 h-4 text-amber-400" />;
+    return <CloudSun className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
   }
   if (code === 3 || code === 45 || code === 48) {
-    return <Cloud className="w-4 h-4 text-slate-400" />;
+    return <Cloud className="w-3.5 h-3.5 text-slate-400 shrink-0" />;
   }
   if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-    return <CloudRain className="w-4 h-4 text-blue-400" />;
+    return <CloudRain className="w-3.5 h-3.5 text-blue-400 shrink-0" />;
   }
   if (code >= 71 && code <= 77) {
-    return <CloudSnow className="w-4 h-4 text-sky-300" />;
+    return <CloudSnow className="w-3.5 h-3.5 text-sky-300 shrink-0" />;
   }
   if (code >= 95) {
-    return <CloudLightning className="w-4 h-4 text-purple-400" />;
+    return <CloudLightning className="w-3.5 h-3.5 text-purple-400 shrink-0" />;
   }
-  return isDay ? <Sun className="w-4 h-4 text-amber-500" /> : <Cloud className="w-4 h-4 text-slate-400" />;
+  return isDay ? (
+    <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+  ) : (
+    <Cloud className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+  );
 }
 
-export const LiveWeatherClockWidget: React.FC<LiveWeatherClockWidgetProps> = ({ data, t }) => {
+export const LiveWeatherClockWidget: React.FC<LiveWeatherClockWidgetProps> = ({
+  data,
+  t,
+  compact = false,
+  align = 'right',
+}) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const { timeStr, dateStr, weather, isLoadingWeather, activePreset, setPreset } = data;
 
   useEffect(() => {
@@ -51,36 +63,66 @@ export const LiveWeatherClockWidget: React.FC<LiveWeatherClockWidgetProps> = ({ 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsMenuOpen(false);
     };
+    const onMouseDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onMouseDown);
+    };
   }, [isMenuOpen]);
 
+  const tooltipText = [
+    dateStr,
+    weather ? `${weather.temperature}°C · ${weather.conditionLabel} (${weather.city})` : '',
+  ]
+    .filter(Boolean)
+    .join(' — ');
+
   return (
-    <div className="relative inline-flex items-center gap-2 sm:gap-3 px-3 py-1.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-2xs text-xs text-slate-700 dark:text-slate-200">
+    <div
+      ref={containerRef}
+      title={tooltipText}
+      className={`relative inline-flex items-center bg-white/85 dark:bg-slate-900/85 backdrop-blur-sm border border-slate-200/90 dark:border-slate-700/80 rounded-xl shadow-2xs text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 ${
+        compact ? 'gap-2 px-2.5 py-1.5' : 'gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-1.5'
+      }`}
+    >
       {/* Time & Date */}
-      <div className="flex items-center gap-2 pr-2.5 border-r border-slate-200 dark:border-slate-800">
+      <div
+        className={`flex items-center gap-1.5 border-r border-slate-200 dark:border-slate-700/80 ${
+          compact ? 'pr-2' : 'pr-2 sm:pr-2.5'
+        }`}
+      >
         <Clock className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />
         <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
           {timeStr}
         </span>
-        <span className="hidden lg:inline text-[11px] text-slate-500 dark:text-slate-400">
-          · {dateStr}
-        </span>
+        {!compact && (
+          <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400">
+            · {dateStr}
+          </span>
+        )}
       </div>
 
       {/* Weather from Location */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         {isLoadingWeather && !weather ? (
           <span className="text-[11px] text-slate-400 animate-pulse">{t.weatherLoading}</span>
         ) : weather ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {getWeatherIcon(weather.weatherCode, weather.isDay)}
             <span className="font-bold text-slate-900 dark:text-white tabular-nums">
               {weather.temperature}°C
             </span>
-            <span className="hidden sm:inline text-[11px] text-slate-500 dark:text-slate-400">
-              {weather.conditionLabel}
-            </span>
+            {!compact && (
+              <span className="hidden sm:inline text-[11px] text-slate-500 dark:text-slate-400">
+                {weather.conditionLabel}
+              </span>
+            )}
           </div>
         ) : null}
 
@@ -88,36 +130,53 @@ export const LiveWeatherClockWidget: React.FC<LiveWeatherClockWidgetProps> = ({ 
         <button
           type="button"
           onClick={() => setIsMenuOpen((prev) => !prev)}
-          className="flex items-center gap-1 pl-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+          aria-expanded={isMenuOpen}
+          className="flex items-center gap-1 pl-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
           title={t.weatherChangeLocationTitle}
         >
           {activePreset === 'live' ? (
-            <Navigation className="w-3 h-3 text-red-600 dark:text-red-400 fill-current" />
+            <Navigation className="w-3 h-3 text-red-600 dark:text-red-400 fill-current shrink-0" />
           ) : (
-            <MapPin className="w-3 h-3 text-red-600 dark:text-red-400" />
+            <MapPin className="w-3 h-3 text-red-600 dark:text-red-400 shrink-0" />
           )}
-          <span className="truncate max-w-[85px] sm:max-w-[110px]">
+          <span className={`truncate ${compact ? 'max-w-[78px]' : 'max-w-[85px] sm:max-w-[110px]'}`}>
             {weather?.city || t.weatherLocationFallback}
           </span>
-          <ChevronDown className="w-3 h-3 text-slate-400" />
+          <ChevronDown
+            className={`w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150 ${
+              isMenuOpen ? 'rotate-180' : ''
+            }`}
+          />
         </button>
       </div>
 
       {/* Location Dropdown Menu */}
       <AnimatePresence>
-      {isMenuOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setIsMenuOpen(false)}
-          />
+        {isMenuOpen && (
           <motion.div
             initial={{ opacity: 0, y: -4, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.97 }}
             transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg p-1 z-50 text-xs"
+            className={`absolute top-full mt-1.5 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-1.5 z-50 text-xs ${
+              align === 'left' ? 'left-0' : 'right-0'
+            }`}
           >
+            {/* Full Date & Weather Summary inside Dropdown */}
+            <div className="px-2 py-1.5 mb-1 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+              <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                {dateStr}
+              </div>
+              {weather && (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
+                  {getWeatherIcon(weather.weatherCode, weather.isDay)}
+                  <span>
+                    {weather.temperature}°C · {weather.conditionLabel}
+                  </span>
+                </div>
+              )}
+            </div>
+
             <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
               {t.weatherLocationTitle}
             </div>
@@ -187,8 +246,7 @@ export const LiveWeatherClockWidget: React.FC<LiveWeatherClockWidgetProps> = ({ 
               </span>
             </button>
           </motion.div>
-        </>
-      )}
+        )}
       </AnimatePresence>
     </div>
   );

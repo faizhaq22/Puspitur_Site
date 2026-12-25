@@ -1,40 +1,32 @@
-import initialStudentsRaw from './students.json';
 import { Student, FilterState } from '../types/student';
 
-const STORAGE_KEY = 'turkiya_students_custom_data_v2';
+const LEGACY_STORAGE_KEY = 'turkiya_students_custom_data_v2';
 
-export const initialStudents: Student[] = initialStudentsRaw as Student[];
+export const initialStudents: Student[] = [];
 
-export function loadStoredStudents(): Student[] {
+function clearLegacyLocalCache(): void {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed) && parsed.length >= initialStudents.length) {
-        return parsed;
-      }
-    }
-  } catch (e) {
-    console.error('Failed to parse localStorage data', e);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
   }
-  return initialStudents;
 }
 
-export function saveStoredStudents(students: Student[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(students));
-  } catch (e) {
-    console.error('Failed to save to localStorage', e);
-  }
+export function loadStoredStudents(): Student[] {
+  // Never load bundled or cached scholar records from browser storage;
+  // sanitized data is fetched live from the server API.
+  clearLegacyLocalCache();
+  return [];
+}
+
+export function saveStoredStudents(_students: Student[]): void {
+  // Intentionally do not persist scholar records in localStorage.
+  clearLegacyLocalCache();
 }
 
 export function resetToDefaultData(): Student[] {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch (e) {
-    console.error('Failed to reset storage', e);
-  }
-  return initialStudents;
+  clearLegacyLocalCache();
+  return [];
 }
 
 export const INITIAL_FILTERS: FilterState = {
